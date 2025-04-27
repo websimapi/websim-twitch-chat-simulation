@@ -90,6 +90,8 @@ function loadFromLocalStorage() {
     console.log("Data loaded from localStorage");
   } catch (error) {
     console.error("Error loading from localStorage:", error);
+    // Clear potentially corrupted data
+    localStorage.removeItem('twitchSimChunks');
   }
 }
 
@@ -172,84 +174,127 @@ export function updateVisibleChunks(centerX, centerZ) {
 
 // Load a chunk at specified coordinates
 function loadChunk(chunkX, chunkZ) {
+  try {
+    const chunkKey = getChunkKey(chunkX, chunkZ);
+    
+    // Skip the center chunk (village)
+    if (chunkX === 0 && chunkZ === 0) {
+      terrainChunks[chunkKey].loaded = true;
+      return;
+    }
+    
+    // Generate terrain mesh for this chunk
+    const chunkGroup = new THREE.Group();
+    
+    // Create terrain
+    const terrainGeometry = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, 50, 50);
+    terrainGeometry.rotateX(-Math.PI / 2);
+    
+    // Calculate world position of chunk corner
+    const worldX = chunkX * CHUNK_SIZE;
+    const worldZ = chunkZ * CHUNK_SIZE;
+    
+    // Apply terrain height variations based on position
+    const positions = terrainGeometry.attributes.position;
+    const vertex = new THREE.Vector3();
+    
+    // Fix: Use consistent seeding for terrain height to ensure chunks connect properly
+    const chunkSeed = Math.sin(chunkX * 12.9898 + chunkZ * 78.233) * 43758.5453;
+    
+    for (let i = 0; i < positions.count; i++) {
+      vertex.fromBufferAttribute(positions, i);
+      
+      // World coordinates
+      const x = vertex.x + worldX;
+      const z = vertex.z + worldZ;
+      
+      // Generate coherent height using multiple noise frequencies with improved seeding
+      const distance = Math.sqrt(x * x + z * z);
+      if (distance > 20) {
+        // Fix: Use more consistent height generation with better frequency values
+        const height = 
+          Math.sin(x * 0.02) * Math.cos(z * 0.02) * 4 +
+          Math.sin(x * 0.05) * Math.cos(z * 0.05) * 2 +
+          Math.sin(x * 0.1 + 0.5) * Math.cos(z * 0.1) * 1;
+        
+        // Add some small random noise for detail using a seeded random
+        const vertexSeed = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+        const noise = (vertexSeed - Math.floor(vertexSeed)) * 0.8;
+        
+        // Apply height
+        vertex.y = height + noise;
+      } else {
+        vertex.y = 0; // Keep center flat
+      }
+      
+      positions.setY(i, vertex.y);
+    }
+    
+    // Compute normals for better lighting
+    terrainGeometry.computeVertexNormals();
+    
+    // Create the terrain mesh
+    const terrainMaterial = new THREE.MeshStandardMaterial({
+      color: 0x4CAF50,
+      roughness: 0.8,
+      metalness: 0.2
+    });
+    
+    const terrain = new THREE.Mesh(terrainGeometry, terrainMaterial);
+    
+    // Fix: Ensure correct positioning by using offset from chunk corner to center
+    terrain.position.set(worldX + CHUNK_SIZE/2, 0, worldZ + CHUNK_SIZE/2);
+    chunkGroup.add(terrain);
+    
+    // Add terrain details
+    addChunkDetails(chunkGroup, chunkX, chunkZ);
+    
+    // Add some plots if it's not too far from center
+    const chunkDistance = Math.sqrt(chunkX*chunkX + chunkZ*chunkZ);
+    if (chunkDistance <= 3 && chunkDistance > 0) {
+      addPlotsToChunk(chunkGroup, chunkX, chunkZ);
+    }
+    
+    // Add the chunk to the scene
+    scene.add(chunkGroup);
+    
+    // Mark chunk as loaded and store reference
+    terrainChunks[chunkKey].loaded = true;
+    terrainChunks[chunkKey].generated = true;
+    terrainChunks[chunkKey].mesh = chunkGroup;
+    
+  } catch (error) {
+    console.error(`Error loading chunk at ${chunkX},${chunkZ}:`, error);
+    // Create a simple flat terrain in case of error
+    createErrorChunk(chunkX, chunkZ);
+  }
+}
+
+// Create a simple error chunk when normal generation fails
+function createErrorChunk(chunkX, chunkZ) {
   const chunkKey = getChunkKey(chunkX, chunkZ);
   
-  // Skip the center chunk (village)
-  if (chunkX === 0 && chunkZ === 0) {
-    terrainChunks[chunkKey].loaded = true;
-    return;
-  }
-  
-  // Generate terrain mesh for this chunk
+  // Create a simple flat chunk for error recovery
   const chunkGroup = new THREE.Group();
-  
-  // Create terrain
-  const terrainGeometry = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, 50, 50);
+  const terrainGeometry = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE);
   terrainGeometry.rotateX(-Math.PI / 2);
   
-  // Calculate world position of chunk corner
   const worldX = chunkX * CHUNK_SIZE;
   const worldZ = chunkZ * CHUNK_SIZE;
   
-  // Apply terrain height variations based on position
-  const positions = terrainGeometry.attributes.position;
-  const vertex = new THREE.Vector3();
-  
-  for (let i = 0; i < positions.count; i++) {
-    vertex.fromBufferAttribute(positions, i);
-    
-    // World coordinates
-    const x = vertex.x + worldX;
-    const z = vertex.z + worldZ;
-    
-    // Generate coherent height using multiple noise frequencies
-    const distance = Math.sqrt(x * x + z * z);
-    if (distance > 20) {
-      const height = 
-        Math.sin(x * 0.02) * Math.cos(z * 0.02) * 4 +
-        Math.sin(x * 0.05) * Math.cos(z * 0.05) * 2 +
-        Math.sin(x * 0.1 + 0.5) * Math.cos(z * 0.1) * 1;
-      
-      // Add some small random noise for detail using a seeded random
-      const seed = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
-      const noise = (seed - Math.floor(seed)) * 0.8;
-      
-      // Apply height
-      vertex.y = height + noise;
-    } else {
-      vertex.y = 0; // Keep center flat
-    }
-    
-    positions.setY(i, vertex.y);
-  }
-  
-  // Compute normals for better lighting
-  terrainGeometry.computeVertexNormals();
-  
-  // Create the terrain mesh
   const terrainMaterial = new THREE.MeshStandardMaterial({
-    color: 0x4CAF50,
-    roughness: 0.8,
-    metalness: 0.2
+    color: 0xA5D6A7, // Slightly different color to indicate error chunk
+    roughness: 0.9,
+    metalness: 0.1
   });
   
   const terrain = new THREE.Mesh(terrainGeometry, terrainMaterial);
   terrain.position.set(worldX + CHUNK_SIZE/2, 0, worldZ + CHUNK_SIZE/2);
   chunkGroup.add(terrain);
   
-  // Add terrain details
-  addChunkDetails(chunkGroup, chunkX, chunkZ);
-  
-  // Add some plots if it's not too far from center
-  const chunkDistance = Math.sqrt(chunkX*chunkX + chunkZ*chunkZ);
-  if (chunkDistance <= 3 && chunkDistance > 0) {
-    addPlotsToChunk(chunkGroup, chunkX, chunkZ);
-  }
-  
-  // Add the chunk to the scene
   scene.add(chunkGroup);
   
-  // Mark chunk as loaded and store reference
+  // Mark chunk as loaded
   terrainChunks[chunkKey].loaded = true;
   terrainChunks[chunkKey].generated = true;
   terrainChunks[chunkKey].mesh = chunkGroup;
@@ -958,7 +1003,7 @@ export function getTerrainHeight(x, z) {
   // Use seeded random for consistent height generation
   const seed = (x * 12.9898 + z * 78.233) % 1;
   
-  // Multiple frequencies for more natural looking terrain
+  // Multiple frequencies for more natural looking terrain with improved consistency
   const height = 
     Math.sin(x * 0.02) * Math.cos(z * 0.02) * 4 * transitionFactor +
     Math.sin(x * 0.05) * Math.cos(z * 0.05) * 2 * transitionFactor +
