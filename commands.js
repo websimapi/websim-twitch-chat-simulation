@@ -1,4 +1,4 @@
-import { CharacterManager } from './simulation.js';
+import { CharacterManager } from './character.js';
 
 // Command processor
 export function processCommand(username, message) {

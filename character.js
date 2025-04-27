@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { scene, getTerrainHeight, createHouse } from './simulation.js';
+import { scene, getTerrainHeight, createHouse } from './scene.js';
 
 // Character Manager
 export const CharacterManager = {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { initScene, updateRendererSize, getTerrainHeight } from './scene.js';
+import { initScene, updateRendererSize } from './scene.js';
 import { CharacterManager, Character } from './character.js';
 import { processCommand } from './commands.js';
 

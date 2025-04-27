@@ -1,4 +1,5 @@
-import { addCharacter, processCommand, CharacterManager } from './simulation.js';
+import { addCharacter, CharacterManager } from './simulation.js';
+import { processCommand } from './commands.js';
 
 // Store the TMI client globally
 let client = null;
