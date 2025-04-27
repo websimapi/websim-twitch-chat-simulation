@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { scene, getTerrainHeight, createHouse } from './scene.js';
+import { scene, getTerrainHeight, findClosestEmptyPlot, createHouse } from './scene.js';
 
 // Character Manager
 export const CharacterManager = {
@@ -42,7 +42,7 @@ export class Character {
     this.state = 'idle';
     this.target = null;
     this.followTarget = null;
-    this.buildHouse = false;
+    this.buildTarget = null;
     this.house = null;
     
     // Create character mesh
@@ -160,9 +160,6 @@ export class Character {
       x: Math.cos(angle) * distance,
       z: Math.sin(angle) * distance
     };
-    
-    // 10% chance to decide to build a house when setting a new target
-    this.buildHouse = Math.random() < 0.1;
   }
   
   moveTo(x, z) {
@@ -199,29 +196,31 @@ export class Character {
   }
   
   build() {
-    if (this.house) return; // Already has a house
+    if (this.house) {
+      // Already has a house, just do a building animation
+      this.state = 'building';
+      setTimeout(() => {
+        if (this.state === 'building') {
+          this.state = 'idle';
+          this.setRandomTarget();
+        }
+      }, 3000);
+      return;
+    }
     
-    // Find a good location for the house
-    const angle = Math.random() * Math.PI * 2;
-    const distance = Math.random() * 15 + 30; // Outside the village center
+    // Find the closest empty plot
+    const plot = findClosestEmptyPlot(this.position.x, this.position.z);
     
-    const x = Math.cos(angle) * distance;
-    const z = Math.sin(angle) * distance;
+    if (!plot) {
+      // No available plots
+      console.log(`No available plots for ${this.username} to build on`);
+      return;
+    }
     
-    // Move to building location
-    this.moveTo(x, z);
-    this.state = 'building';
-    
-    // After reaching location, build the house
-    setTimeout(() => {
-      if (this.state === 'building' && 
-          Math.abs(this.position.x - x) < 1 && 
-          Math.abs(this.position.z - z) < 1) {
-        this.house = createHouse(x, z);
-        this.state = 'idle';
-        this.setRandomTarget();
-      }
-    }, 5000);
+    // Move to the plot location
+    this.buildTarget = plot;
+    this.moveTo(plot.position.x, plot.position.z);
+    this.state = 'moving_to_build';
   }
   
   update(deltaTime) {
@@ -238,6 +237,7 @@ export class Character {
         break;
         
       case 'moving':
+      case 'moving_to_build':
         if (this.target) {
           // Move towards target
           const dx = this.target.x - this.position.x;
@@ -256,8 +256,19 @@ export class Character {
             this.animateWalking(deltaTime);
           } else {
             // Reached target
-            if (this.buildHouse) {
-              this.build();
+            if (this.state === 'moving_to_build' && this.buildTarget) {
+              // Start building
+              this.state = 'building';
+              
+              // Build for a few seconds, then create the house
+              setTimeout(() => {
+                if (this.state === 'building' && this.buildTarget) {
+                  this.house = createHouse(this.buildTarget);
+                  this.buildTarget = null;
+                  this.state = 'idle';
+                  this.setRandomTarget();
+                }
+              }, 5000);
             } else {
               this.state = 'idle';
               this.resetAnimation();

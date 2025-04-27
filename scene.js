@@ -4,6 +4,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 // Scene variables
 let scene, camera, renderer, controls;
 
+// Array to store house plots
+export const housePlots = [];
+
 // Initialize the 3D scene and return key components
 export function initScene() {
   // Create scene
@@ -99,9 +102,64 @@ function createTerrain() {
   return terrain;
 }
 
-// Create a house at specific coordinates
-export function createHouse(x, z) {
+// Create an empty house plot at specific coordinates
+function createEmptyPlot(x, z) {
+  const plot = new THREE.Group();
+  
+  // Plot ground (slightly raised platform)
+  const baseGeometry = new THREE.BoxGeometry(6, 0.2, 6);
+  const baseMaterial = new THREE.MeshStandardMaterial({ color: 0xBDBDBD });
+  const base = new THREE.Mesh(baseGeometry, baseMaterial);
+  base.position.y = 0.1;
+  plot.add(base);
+  
+  // Corner markers
+  const markerGeometry = new THREE.CylinderGeometry(0.1, 0.1, 0.5, 8);
+  const markerMaterial = new THREE.MeshStandardMaterial({ color: 0xFFFFFF });
+  
+  const cornerPositions = [
+    [-2.5, 0.25, -2.5],
+    [2.5, 0.25, -2.5],
+    [-2.5, 0.25, 2.5],
+    [2.5, 0.25, 2.5]
+  ];
+  
+  cornerPositions.forEach(pos => {
+    const marker = new THREE.Mesh(markerGeometry, markerMaterial);
+    marker.position.set(pos[0], pos[1], pos[2]);
+    plot.add(marker);
+  });
+  
+  // Add a small sign
+  const signGeometry = new THREE.BoxGeometry(1, 1, 0.1);
+  const signMaterial = new THREE.MeshStandardMaterial({ color: 0x8D6E63 });
+  const sign = new THREE.Mesh(signGeometry, signMaterial);
+  sign.position.set(0, 0.5, 2.8);
+  plot.add(sign);
+  
+  // Position the plot
+  plot.position.set(x, 0, z);
+  scene.add(plot);
+  
+  // Add to the global list of plots
+  const plotInfo = {
+    position: { x, z },
+    mesh: plot,
+    occupied: false,
+    house: null
+  };
+  
+  housePlots.push(plotInfo);
+  return plotInfo;
+}
+
+// Create a house on a plot
+export function createHouse(plot) {
+  if (!plot || plot.occupied) return null;
+  
   const house = new THREE.Group();
+  const x = plot.position.x;
+  const z = plot.position.z;
   
   // House base
   const baseGeometry = new THREE.BoxGeometry(5, 3, 5);
@@ -137,10 +195,39 @@ export function createHouse(x, z) {
   window2.position.set(-1.5, 1.5, 2.51);
   house.add(window2);
   
+  // Position the house on the plot
   house.position.set(x, 0, z);
   scene.add(house);
   
+  // Mark the plot as occupied
+  plot.occupied = true;
+  plot.house = house;
+  
+  // Remove the plot mesh from the scene
+  scene.remove(plot.mesh);
+  
   return house;
+}
+
+// Find the closest empty plot to a position
+export function findClosestEmptyPlot(x, z) {
+  let closestPlot = null;
+  let closestDistance = Infinity;
+  
+  for (const plot of housePlots) {
+    if (!plot.occupied) {
+      const dx = plot.position.x - x;
+      const dz = plot.position.z - z;
+      const distance = Math.sqrt(dx * dx + dz * dz);
+      
+      if (distance < closestDistance) {
+        closestDistance = distance;
+        closestPlot = plot;
+      }
+    }
+  }
+  
+  return closestPlot;
 }
 
 // Create a simple tree
@@ -179,16 +266,16 @@ function createVillage() {
   plaza.position.y = 0.05;
   scene.add(plaza);
   
-  // Add houses in a circle around the plaza
-  const houses = [];
-  const numHouses = 10;
+  // Add empty plots in a circle around the plaza
+  const plots = [];
+  const numPlots = 10;
   const radius = 25;
   
-  for (let i = 0; i < numHouses; i++) {
-    const angle = (i / numHouses) * Math.PI * 2;
+  for (let i = 0; i < numPlots; i++) {
+    const angle = (i / numPlots) * Math.PI * 2;
     const x = Math.cos(angle) * radius;
     const z = Math.sin(angle) * radius;
-    houses.push(createHouse(x, z));
+    plots.push(createEmptyPlot(x, z));
   }
   
   // Add some random trees
@@ -200,7 +287,7 @@ function createVillage() {
     createTree(x, z);
   }
   
-  return { plaza, houses };
+  return { plaza, plots };
 }
 
 // Get height at a position on the terrain (simple approximation)
