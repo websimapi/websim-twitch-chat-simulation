@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { scene, getTerrainHeight, findClosestEmptyPlot, createHouse } from './scene.js';
+import { scene, getTerrainHeight, findClosestEmptyPlot, createHouse, updateVisibleChunks, findUserPlot, assignPlotToUser } from './scene.js';
 
 // Character Manager
 export const CharacterManager = {
@@ -25,6 +25,19 @@ export const CharacterManager = {
   },
   
   updateAll: function(deltaTime) {
+    // Update terrain chunks based on characters position
+    const characterPositions = Object.values(this.characters).map(char => char.position);
+    
+    if (characterPositions.length > 0) {
+      // Find the average position as the camera focus point
+      const centerX = characterPositions.reduce((sum, pos) => sum + pos.x, 0) / characterPositions.length;
+      const centerZ = characterPositions.reduce((sum, pos) => sum + pos.z, 0) / characterPositions.length;
+      
+      // Update visible chunks based on center position
+      updateVisibleChunks(centerX, centerZ);
+    }
+    
+    // Update all characters
     Object.values(this.characters).forEach(character => {
       character.update(deltaTime);
     });
@@ -63,6 +76,15 @@ export class Character {
     
     // Create name label
     this.createNameLabel();
+    
+    // Check if user already has a plot
+    const userPlot = findUserPlot(username);
+    if (userPlot) {
+      // If plot exists but no house, set the plot as build target
+      if (!userPlot.occupied) {
+        this.buildTarget = userPlot;
+      }
+    }
   }
   
   createMesh() {
@@ -81,6 +103,9 @@ export class Character {
     const head = new THREE.Mesh(headGeometry, headMaterial);
     head.position.y = 2;
     this.mesh.add(head);
+    
+    // Face features
+    this.addFaceFeatures(head);
     
     // Arms
     const armGeometry = new THREE.CapsuleGeometry(0.2, 0.8, 4, 8);
@@ -112,6 +137,9 @@ export class Character {
     this.rightLeg.position.set(-0.3, 0.3, 0);
     this.mesh.add(this.rightLeg);
     
+    // Add some clothes and accessories for more personality
+    this.addClothingAndAccessories();
+    
     scene.add(this.mesh);
     
     // Store initial rotations for animation
@@ -121,6 +149,78 @@ export class Character {
       leftLeg: this.leftLeg.rotation.clone(),
       rightLeg: this.rightLeg.rotation.clone()
     };
+  }
+  
+  addFaceFeatures(head) {
+    // Eyes
+    const eyeGeometry = new THREE.SphereGeometry(0.08, 8, 8);
+    const eyeMaterial = new THREE.MeshStandardMaterial({ color: 0x000000 });
+    
+    const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+    leftEye.position.set(0.15, 0.1, 0.35);
+    head.add(leftEye);
+    
+    const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+    rightEye.position.set(-0.15, 0.1, 0.35);
+    head.add(rightEye);
+    
+    // Eyebrows
+    const eyebrowGeometry = new THREE.BoxGeometry(0.15, 0.03, 0.03);
+    const eyebrowMaterial = new THREE.MeshStandardMaterial({ color: 0x000000 });
+    
+    const leftEyebrow = new THREE.Mesh(eyebrowGeometry, eyebrowMaterial);
+    leftEyebrow.position.set(0.15, 0.2, 0.35);
+    leftEyebrow.rotation.z = Math.PI / 12;
+    head.add(leftEyebrow);
+    
+    const rightEyebrow = new THREE.Mesh(eyebrowGeometry, eyebrowMaterial);
+    rightEyebrow.position.set(-0.15, 0.2, 0.35);
+    rightEyebrow.rotation.z = -Math.PI / 12;
+    head.add(rightEyebrow);
+    
+    // Mouth (simple line)
+    const mouthGeometry = new THREE.BoxGeometry(0.2, 0.03, 0.03);
+    const mouthMaterial = new THREE.MeshStandardMaterial({ color: 0xFF0000 });
+    const mouth = new THREE.Mesh(mouthGeometry, mouthMaterial);
+    mouth.position.set(0, -0.2, 0.35);
+    head.add(mouth);
+  }
+  
+  addClothingAndAccessories() {
+    // Add a hat (randomly for some characters)
+    if (Math.random() > 0.5) {
+      const hatColor = Math.random() > 0.5 ? 0x795548 : 0x607D8B;
+      const hatGeometry = new THREE.CylinderGeometry(0.5, 0.5, 0.2, 16);
+      const hatMaterial = new THREE.MeshStandardMaterial({ color: hatColor });
+      const hat = new THREE.Mesh(hatGeometry, hatMaterial);
+      hat.position.set(0, 2.3, 0);
+      this.mesh.add(hat);
+      
+      // Hat top
+      const hatTopGeometry = new THREE.CylinderGeometry(0.4, 0.5, 0.3, 16);
+      const hatTop = new THREE.Mesh(hatTopGeometry, hatMaterial);
+      hatTop.position.set(0, 0.25, 0);
+      hat.add(hatTop);
+    }
+    
+    // Add a backpack for some characters
+    if (Math.random() > 0.7) {
+      const backpackGeometry = new THREE.BoxGeometry(0.6, 0.8, 0.3);
+      const backpackMaterial = new THREE.MeshStandardMaterial({ 
+        color: Math.random() > 0.5 ? 0x4CAF50 : 0xFF5722 
+      });
+      const backpack = new THREE.Mesh(backpackGeometry, backpackMaterial);
+      backpack.position.set(0, 1, -0.4);
+      this.mesh.add(backpack);
+    }
+    
+    // Add a belt
+    const beltGeometry = new THREE.TorusGeometry(0.5, 0.05, 8, 16);
+    const beltMaterial = new THREE.MeshStandardMaterial({ color: 0x795548 });
+    const belt = new THREE.Mesh(beltGeometry, beltMaterial);
+    belt.position.set(0, 0.8, 0);
+    belt.rotation.x = Math.PI / 2;
+    this.mesh.add(belt);
   }
   
   createNameLabel() {
@@ -208,18 +308,26 @@ export class Character {
       return;
     }
     
-    // Find the closest empty plot
-    const plot = findClosestEmptyPlot(this.position.x, this.position.z);
+    // Check if user already has a plot assigned
+    let userPlot = findUserPlot(this.username);
     
-    if (!plot) {
+    if (!userPlot) {
+      // Find the closest empty plot
+      userPlot = findClosestEmptyPlot(this.position.x, this.position.z);
+      
+      // Assign the plot to this user
+      assignPlotToUser(userPlot, this.username);
+    }
+    
+    if (!userPlot) {
       // No available plots
       console.log(`No available plots for ${this.username} to build on`);
       return;
     }
     
     // Move to the plot location
-    this.buildTarget = plot;
-    this.moveTo(plot.position.x, plot.position.z);
+    this.buildTarget = userPlot;
+    this.moveTo(userPlot.position.x, userPlot.position.z);
     this.state = 'moving_to_build';
   }
   
